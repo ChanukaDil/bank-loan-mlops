@@ -1,0 +1,363 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: universal-bank-training
+  namespace: argo
+  labels:
+    app: mlops-training
+    version: v1
+spec:
+  entrypoint: training-pipeline
+
+  # Workflow-level parameters
+  arguments:
+    parameters:
+      - name: bank_id
+        description: "Unique identifier for the bank"
+      - name: s3_bucket
+        description: "S3 bucket name for data and artifacts"
+      - name: s3_key
+        description: "S3 key path to the raw CSV file"
+      - name: job_id
+        description: "Job identifier for tracking"
+      - name: aws_region
+        value: "ap-southeast-1"
+        description: "AWS region"
+      - name: ecr_registry
+        description: "ECR registry URL (e.g., 123456789.dkr.ecr.region.amazonaws.com)"
+      - name: mlflow_tracking_uri
+        value: "http://mlflow-service.mlops:5000"
+        description: "MLflow tracking server URL"
+      - name: spring_boot_url
+        value: "http://spring-boot-backend.mlops:8080"
+        description: "Spring Boot backend URL for webhooks"
+
+  # Service account for AWS access
+  serviceAccountName: mlflow-server
+
+  # Main pipeline DAG
+  templates:
+    # ============================================================================
+    # MAIN DAG TEMPLATE
+    # ============================================================================
+    - name: training-pipeline
+      dag:
+        tasks:
+          # Step 1: Data Validation
+          - name: validate-data
+            template: validate-data-step
+            arguments:
+              parameters:
+                - name: bank_id
+                  value: "{{workflow.parameters.bank_id}}"
+                - name: s3_bucket
+                  value: "{{workflow.parameters.s3_bucket}}"
+                - name: s3_key
+                  value: "{{workflow.parameters.s3_key}}"
+
+          # Step 2: Preprocessing (depends on validation)
+          - name: preprocess-data
+            dependencies: [validate-data]
+            template: preprocess-data-step
+            when: "{{tasks.validate-data.outputs.parameters.is_valid}} == true"
+            arguments:
+              parameters:
+                - name: bank_id
+                  value: "{{workflow.parameters.bank_id}}"
+                - name: s3_bucket
+                  value: "{{workflow.parameters.s3_bucket}}"
+                - name: s3_key
+                  value: "{{workflow.parameters.s3_key}}"
+
+          # Step 3: Training (depends on preprocessing)
+          - name: train-model
+            dependencies: [preprocess-data]
+            template: train-model-step
+            arguments:
+              parameters:
+                - name: bank_id
+                  value: "{{workflow.parameters.bank_id}}"
+                - name: s3_bucket
+                  value: "{{workflow.parameters.s3_bucket}}"
+                - name: data_path
+                  value: "{{tasks.preprocess-data.outputs.parameters.data_path}}"
+                - name: mlflow_tracking_uri
+                  value: "{{workflow.parameters.mlflow_tracking_uri}}"
+
+          # Step 4: Evaluation (depends on training)
+          - name: evaluate-model
+            dependencies: [train-model]
+            template: evaluate-model-step
+            arguments:
+              parameters:
+                - name: bank_id
+                  value: "{{workflow.parameters.bank_id}}"
+                - name: s3_bucket
+                  value: "{{workflow.parameters.s3_bucket}}"
+                - name: mlflow_run_id
+                  value: "{{tasks.train-model.outputs.parameters.mlflow_run_id}}"
+                - name: mlflow_tracking_uri
+                  value: "{{workflow.parameters.mlflow_tracking_uri}}"
+
+          # Step 5: Registration (depends on evaluation, conditional on approval)
+          - name: register-model
+            dependencies: [evaluate-model]
+            template: register-model-step
+            when: "{{tasks.evaluate-model.outputs.parameters.approved}} == true"
+            arguments:
+              parameters:
+                - name: bank_id
+                  value: "{{workflow.parameters.bank_id}}"
+                - name: s3_bucket
+                  value: "{{workflow.parameters.s3_bucket}}"
+                - name: mlflow_run_id
+                  value: "{{tasks.train-model.outputs.parameters.mlflow_run_id}}"
+                - name: approved
+                  value: "{{tasks.evaluate-model.outputs.parameters.approved}}"
+                - name: mlflow_tracking_uri
+                  value: "{{workflow.parameters.mlflow_tracking_uri}}"
+                - name: spring_boot_url
+                  value: "{{workflow.parameters.spring_boot_url}}"
+                - name: job_id
+                  value: "{{workflow.parameters.job_id}}"
+
+    # ============================================================================
+    # STEP 1: DATA VALIDATION
+    # ============================================================================
+    - name: validate-data-step
+      inputs:
+        parameters:
+          - name: bank_id
+          - name: s3_bucket
+          - name: s3_key
+
+      container:
+        image: "{{workflow.parameters.ecr_registry}}/data-validation-worker:latest"
+        imagePullPolicy: Always
+
+        args:
+          - "{{inputs.parameters.bank_id}}"
+          - "{{inputs.parameters.s3_bucket}}"
+          - "{{inputs.parameters.s3_key}}"
+
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+        env:
+          - name: AWS_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: AWS_DEFAULT_REGION
+            value: "{{workflow.parameters.aws_region}}"
+
+      outputs:
+        parameters:
+          - name: is_valid
+            valueFrom:
+              path: /tmp/is_valid.txt
+
+      retryStrategy:
+        limit: 2
+        retryPolicy: "Always"
+        backoff:
+          duration: "30s"
+          factor: 2
+
+    # ============================================================================
+    # STEP 2: PREPROCESSING
+    # ============================================================================
+    - name: preprocess-data-step
+      inputs:
+        parameters:
+          - name: bank_id
+          - name: s3_bucket
+          - name: s3_key
+
+      container:
+        image: "{{workflow.parameters.ecr_registry}}/preprocessing-worker:latest"
+        imagePullPolicy: Always
+
+        args:
+          - "{{inputs.parameters.bank_id}}"
+          - "{{inputs.parameters.s3_bucket}}"
+          - "{{inputs.parameters.s3_key}}"
+
+        resources:
+          requests:
+            memory: "2Gi"
+            cpu: "1000m"
+          limits:
+            memory: "4Gi"
+            cpu: "2000m"
+
+        env:
+          - name: AWS_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: AWS_DEFAULT_REGION
+            value: "{{workflow.parameters.aws_region}}"
+
+      outputs:
+        parameters:
+          - name: data_path
+            valueFrom:
+              path: /tmp/data_path.txt
+
+      retryStrategy:
+        limit: 2
+        retryPolicy: "Always"
+        backoff:
+          duration: "30s"
+          factor: 2
+
+    # ============================================================================
+    # STEP 3: TRAINING
+    # ============================================================================
+    - name: train-model-step
+      inputs:
+        parameters:
+          - name: bank_id
+          - name: s3_bucket
+          - name: data_path
+          - name: mlflow_tracking_uri
+
+      container:
+        image: "{{workflow.parameters.ecr_registry}}/training-worker:latest"
+        imagePullPolicy: Always
+
+        args:
+          - "{{inputs.parameters.bank_id}}"
+          - "{{inputs.parameters.s3_bucket}}"
+          - "{{inputs.parameters.data_path}}"
+          - "{{inputs.parameters.mlflow_tracking_uri}}"
+
+        resources:
+          requests:
+            memory: "3Gi"
+            cpu: "2000m"
+          limits:
+            memory: "6Gi"
+            cpu: "4000m"
+
+        env:
+          - name: AWS_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: AWS_DEFAULT_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: MLFLOW_TRACKING_URI
+            value: "{{inputs.parameters.mlflow_tracking_uri}}"
+
+      outputs:
+        parameters:
+          - name: mlflow_run_id
+            valueFrom:
+              path: /tmp/mlflow_run_id.txt
+
+      retryStrategy:
+        limit: 1
+        retryPolicy: "OnFailure"
+
+    # ============================================================================
+    # STEP 4: EVALUATION
+    # ============================================================================
+    - name: evaluate-model-step
+      inputs:
+        parameters:
+          - name: bank_id
+          - name: s3_bucket
+          - name: mlflow_run_id
+          - name: mlflow_tracking_uri
+
+      container:
+        image: "{{workflow.parameters.ecr_registry}}/evaluation-worker:latest"
+        imagePullPolicy: Always
+
+        args:
+          - "{{inputs.parameters.bank_id}}"
+          - "{{inputs.parameters.s3_bucket}}"
+          - "{{inputs.parameters.mlflow_run_id}}"
+          - "{{inputs.parameters.mlflow_tracking_uri}}"
+
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+        env:
+          - name: AWS_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: AWS_DEFAULT_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: MLFLOW_TRACKING_URI
+            value: "{{inputs.parameters.mlflow_tracking_uri}}"
+
+      outputs:
+        parameters:
+          - name: approved
+            valueFrom:
+              path: /tmp/approved.txt
+
+      retryStrategy:
+        limit: 2
+        retryPolicy: "Always"
+        backoff:
+          duration: "30s"
+          factor: 2
+
+    # ============================================================================
+    # STEP 5: REGISTRATION
+    # ============================================================================
+    - name: register-model-step
+      inputs:
+        parameters:
+          - name: bank_id
+          - name: s3_bucket
+          - name: mlflow_run_id
+          - name: approved
+          - name: mlflow_tracking_uri
+          - name: spring_boot_url
+          - name: job_id
+
+      container:
+        image: "{{workflow.parameters.ecr_registry}}/registration-worker:latest"
+        imagePullPolicy: Always
+
+        args:
+          - "{{inputs.parameters.bank_id}}"
+          - "{{inputs.parameters.s3_bucket}}"
+          - "{{inputs.parameters.mlflow_run_id}}"
+          - "{{inputs.parameters.approved}}"
+          - "{{inputs.parameters.mlflow_tracking_uri}}"
+          - "{{inputs.parameters.spring_boot_url}}"
+          - "{{inputs.parameters.job_id}}"
+
+        resources:
+          requests:
+            memory: "1Gi"
+            cpu: "500m"
+          limits:
+            memory: "2Gi"
+            cpu: "1000m"
+
+        env:
+          - name: AWS_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: AWS_DEFAULT_REGION
+            value: "{{workflow.parameters.aws_region}}"
+          - name: MLFLOW_TRACKING_URI
+            value: "{{inputs.parameters.mlflow_tracking_uri}}"
+          - name: SPRING_BOOT_URL
+            value: "{{inputs.parameters.spring_boot_url}}"
+
+      retryStrategy:
+        limit: 2
+        retryPolicy: "OnFailure"
+        backoff:
+          duration: "30s"
+          factor: 2

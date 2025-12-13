@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: hello-world-
+  namespace: argo
+spec:
+  serviceAccountName: argo-workflow
+  entrypoint: main
+
+  templates:
+    - name: main
+      steps:
+        - - name: hello
+            template: whalesay
+            arguments:
+              parameters:
+                - name: message
+                  value: "Hello from Argo!"
+
+        - - name: print-date
+            template: print-message
+
+    - name: whalesay
+      inputs:
+        parameters:
+          - name: message
+      container:
+        image: docker/whalesay:latest
+        command: [cowsay]
+        args: ["{{inputs.parameters.message}}"]
+
+    - name: print-message
+      container:
+        image: alpine:latest
+        command: [sh, -c]
+        args: ["echo 'Workflow completed at:' && date"]

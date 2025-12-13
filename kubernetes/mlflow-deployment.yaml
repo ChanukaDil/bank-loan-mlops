@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-server
+  namespace: mlops
+  labels:
+    app: mlflow
+    component: tracking-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow
+  template:
+    metadata:
+      labels:
+        app: mlflow
+        component: tracking-server
+    spec:
+      serviceAccountName: mlflow-server
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v2.18.0
+          ports:
+            - containerPort: 5000
+              name: http
+              protocol: TCP
+          command:
+            - /bin/bash
+            - -c
+            - |
+              pip install psycopg2-binary boto3
+              mlflow server \
+                --backend-store-uri $(DATABASE_URL) \
+                --default-artifact-root $(ARTIFACT_ROOT) \
+                --host $(MLFLOW_HOST) \
+                --port $(MLFLOW_PORT) \
+                --serve-artifacts
+          env:
+            # Database Configuration
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-db-secret
+                  key: DATABASE_URL
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-db-secret
+                  key: DB_USERNAME
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-db-secret
+                  key: DB_PASSWORD
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-db-secret
+                  key: DB_HOST
+
+            # S3 Configuration
+            - name: ARTIFACT_ROOT
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: ARTIFACT_ROOT
+            - name: AWS_DEFAULT_REGION
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: AWS_DEFAULT_REGION
+
+            # MLflow Server Configuration
+            - name: MLFLOW_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: MLFLOW_HOST
+            - name: MLFLOW_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: MLFLOW_PORT
+
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "250m"
+            limits:
+              memory: "1Gi"
+              cpu: "500m"
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3

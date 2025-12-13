@@ -1,0 +1,31 @@
+# Terraform State Files
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Sensitive Files
+terraform.tfvars
+*.tfvars
+!terraform.tfvars.example
+secrets/
+*.pem
+*.key
+
+# Kubernetes Secrets
+*-secret.yaml
+kubernetes/*-secret.yaml
+mlflow-secret.yaml
+
+# OS/IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp

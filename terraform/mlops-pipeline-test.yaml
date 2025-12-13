@@ -1,0 +1,193 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: mlops-pipeline-test-
+  namespace: argo
+spec:
+  serviceAccountName: argo-workflow
+  entrypoint: ml-pipeline
+  
+  arguments:
+    parameters:
+      - name: bank-name
+        value: "commercial_bank_ceylon"
+      - name: dataset-path
+        value: "banks/commercial_bank_ceylon/raw/sample.csv"
+  
+  templates:
+    - name: ml-pipeline
+      steps:
+        # Stage 1: Data Validation
+        - - name: validate-data
+            template: data-validation
+            arguments:
+              parameters:
+                - name: bank-name
+                  value: "{{workflow.parameters.bank-name}}"
+        
+        # Stage 2: Preprocessing (runs after validation)
+        - - name: preprocess-data
+            template: preprocessing
+            arguments:
+              parameters:
+                - name: bank-name
+                  value: "{{workflow.parameters.bank-name}}"
+        
+        # Stage 3: Model Training (runs after preprocessing)
+        - - name: train-model
+            template: training
+            arguments:
+              parameters:
+                - name: bank-name
+                  value: "{{workflow.parameters.bank-name}}"
+        
+        # Stage 4: Model Evaluation (runs after training)
+        - - name: evaluate-model
+            template: evaluation
+            arguments:
+              parameters:
+                - name: bank-name
+                  value: "{{workflow.parameters.bank-name}}"
+    
+    - name: data-validation
+      inputs:
+        parameters:
+          - name: bank-name
+      container:
+        image: python:3.10-slim
+        command: [python, -c]
+        args: 
+          - |
+            import json
+            print(f"[DATA VALIDATION] Validating data for bank: {{inputs.parameters.bank-name}}")
+            print("✓ Schema validation passed")
+            print("✓ Missing values check passed")
+            print("✓ Data quality check passed")
+            
+            # Simulate validation output
+            validation_report = {
+              "status": "passed",
+              "bank": "{{inputs.parameters.bank-name}}",
+              "total_records": 10000,
+              "missing_values": 0,
+              "outliers": 15
+            }
+            
+            with open('/tmp/validation-report.json', 'w') as f:
+              json.dump(validation_report, f)
+            
+            print(f"Validation report: {validation_report}")
+      outputs:
+        artifacts:
+          - name: validation-report
+            path: /tmp/validation-report.json
+    
+    - name: preprocessing
+      inputs:
+        parameters:
+          - name: bank-name
+      container:
+        image: python:3.10-slim
+        command: [python, -c]
+        args:
+          - |
+            import json
+            print(f"[PREPROCESSING] Processing data for bank: {{inputs.parameters.bank-name}}")
+            print("✓ Handling missing values")
+            print("✓ Encoding categorical features")
+            print("✓ Scaling numerical features")
+            print("✓ Feature engineering completed")
+            
+            # Simulate preprocessed data
+            preprocessing_metadata = {
+              "status": "completed",
+              "bank": "{{inputs.parameters.bank-name}}",
+              "features_created": 45,
+              "train_samples": 7000,
+              "test_samples": 3000
+            }
+            
+            with open('/tmp/preprocessing-metadata.json', 'w') as f:
+              json.dump(preprocessing_metadata, f)
+            
+            print(f"Preprocessing completed: {preprocessing_metadata}")
+      outputs:
+        artifacts:
+          - name: preprocessing-metadata
+            path: /tmp/preprocessing-metadata.json
+    
+    - name: training
+      inputs:
+        parameters:
+          - name: bank-name
+      container:
+        image: python:3.10-slim
+        command: [python, -c]
+        args:
+          - |
+            import json
+            import time
+            print(f"[TRAINING] Training model for bank: {{inputs.parameters.bank-name}}")
+            print("✓ Loading preprocessed data")
+            print("✓ Training autoencoder model")
+            
+            # Simulate training
+            for epoch in range(1, 6):
+              print(f"Epoch {epoch}/5 - loss: {0.5/epoch:.4f}")
+              time.sleep(1)
+            
+            print("✓ Model training completed")
+            
+            # Simulate model metadata
+            model_metadata = {
+              "status": "trained",
+              "bank": "{{inputs.parameters.bank-name}}",
+              "model_type": "autoencoder",
+              "epochs": 5,
+              "final_loss": 0.1234,
+              "training_time": "5.2s"
+            }
+            
+            with open('/tmp/model-metadata.json', 'w') as f:
+              json.dump(model_metadata, f)
+            
+            print(f"Model metadata: {model_metadata}")
+      outputs:
+        artifacts:
+          - name: model-metadata
+            path: /tmp/model-metadata.json
+    
+    - name: evaluation
+      inputs:
+        parameters:
+          - name: bank-name
+      container:
+        image: python:3.10-slim
+        command: [python, -c]
+        args:
+          - |
+            import json
+            print(f"[EVALUATION] Evaluating model for bank: {{inputs.parameters.bank-name}}")
+            print("✓ Loading trained model")
+            print("✓ Computing metrics on test set")
+            
+            # Simulate evaluation results
+            evaluation_results = {
+              "status": "completed",
+              "bank": "{{inputs.parameters.bank-name}}",
+              "accuracy": 0.9414,
+              "precision": 0.9234,
+              "recall": 0.9156,
+              "f1_score": 0.9195,
+              "auc_roc": 0.9567
+            }
+            
+            with open('/tmp/evaluation-results.json', 'w') as f:
+              json.dump(evaluation_results, f)
+            
+            print(f"Evaluation results: {evaluation_results}")
+            print("\n✓ ML Pipeline completed successfully!")
+      outputs:
+        artifacts:
+          - name: evaluation-results
+            path: /tmp/evaluation-results.json

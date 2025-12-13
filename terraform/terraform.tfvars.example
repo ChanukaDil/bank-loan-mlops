@@ -1,0 +1,74 @@
+
+# ----------------------------------------------------------------------------
+# General Configuration
+# ----------------------------------------------------------------------------
+aws_region   = "ap-southeast-1"
+project_name = "bank-loan-mlops"
+environment  = "dev"
+owner        = "chanuka" 
+
+# ----------------------------------------------------------------------------
+# VPC Configuration
+# ----------------------------------------------------------------------------
+vpc_cidr             = "10.0.0.0/16"
+public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+private_subnet_cidrs = ["10.0.101.0/24", "10.0.102.0/24"]
+
+# Cost Optimization: Use single NAT Gateway (not recommended for production)
+enable_nat_gateway = true
+single_nat_gateway = true  # Set to false for high availability (costs more)
+
+# ----------------------------------------------------------------------------
+# EKS Configuration
+# ----------------------------------------------------------------------------
+cluster_name           = "bank-loan-mlops-cluster"
+eks_cluster_version    = "1.28"
+
+node_group_name        = "general-purpose"
+eks_node_instance_types = ["t3.medium"]
+eks_node_capacity_type = "SPOT"  # Use SPOT for 70% cost savings (ON_DEMAND for stability)
+eks_node_desired_size  = 2
+eks_node_min_size      = 1
+eks_node_max_size      = 4
+eks_node_disk_size     = 30
+
+# ----------------------------------------------------------------------------
+# RDS Configuration
+# ----------------------------------------------------------------------------
+rds_instance_class    = "db.t3.micro"  # Free tier eligible
+rds_allocated_storage = 20
+rds_engine_version    = "15.5"
+rds_database_name     = "application"
+rds_username          = "admin"
+
+# IMPORTANT: Set a strong password!
+# Requirements:
+# - At least 16 characters
+# - Include uppercase, lowercase, numbers, and special characters
+# - Never commit this to version control
+rds_password = "CHANGE_ME_Strong_Password_2024!"  # CHANGE THIS!
+
+mlflow_database_name = "mlflow"
+
+# ----------------------------------------------------------------------------
+# ECR Repositories
+# ----------------------------------------------------------------------------
+ecr_repository_names = [
+  "spring-boot-backend",
+  "react-frontend",
+  "bentoml-service",
+  "llm-rag-service",
+  "data-validation-worker",
+  "preprocessing-worker",
+  "training-worker",
+  "evaluation-worker"
+]
+
+# ----------------------------------------------------------------------------
+# Cost Optimization Settings
+# ----------------------------------------------------------------------------
+enable_cost_optimization = true
+
+# Enable this to automatically shutdown non-production environments
+# during non-business hours (requires additional automation)
+auto_shutdown_enabled = false

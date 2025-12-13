@@ -1,0 +1,34 @@
+server:
+  serviceType: LoadBalancer
+  extraArgs:
+    - --auth-mode=server
+
+controller:
+  workflowNamespaces:
+    - argo
+    - mlops
+
+useDefaultArtifactRepo: true
+
+artifactRepository:
+  archiveLogs: true
+  s3:
+    bucket: bank-loan-mlops-dev-326565388300
+    region: ap-southeast-1
+    endpoint: s3.amazonaws.com
+    insecure: false
+    useSDKCreds: true
+    keyFormat: "argo-artifacts/{{workflow.name}}/{{pod.name}}"
+    accessKeySecret:
+      name: ""
+      key: ""
+    secretKeySecret:
+      name: ""
+      key: ""
+
+workflow:
+  serviceAccount:
+    create: false
+    name: argo-workflow
+
+singleNamespace: false

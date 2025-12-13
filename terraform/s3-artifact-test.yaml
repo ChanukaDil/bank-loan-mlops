@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: s3-artifact-test-
+  namespace: argo
+spec:
+  serviceAccountName: argo-workflow
+  entrypoint: main
+  
+  templates:
+    - name: main
+      steps:
+        - - name: generate-artifact
+            template: create-file
+        
+        - - name: consume-artifact
+            template: read-file
+            arguments:
+              artifacts:
+                - name: my-file
+                  from: "{{steps.generate-artifact.outputs.artifacts.my-art}}"
+  
+    - name: create-file
+      container:
+        image: alpine:latest
+        command: [sh, -c]
+        args: ["echo 'Test artifact content from Argo Workflows' > /tmp/artifact.txt && cat /tmp/artifact.txt"]
+      outputs:
+        artifacts:
+          - name: my-art
+            path: /tmp/artifact.txt
+            s3:
+              key: test-artifacts/artifact.txt
+    
+    - name: read-file
+      inputs:
+        artifacts:
+          - name: my-file
+            path: /tmp/input-artifact.txt
+      container:
+        image: alpine:latest
+        command: [sh, -c]
+        args: ["echo 'Reading artifact:' && cat /tmp/input-artifact.txt"]
