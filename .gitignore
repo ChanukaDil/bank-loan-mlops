@@ -24,6 +24,10 @@ secrets/
 kubernetes/*-secret.yaml
 mlflow-secret.yaml
 
+# Binaries
+argo-linux-amd64
+terraform/argo-linux-amd64
+
 # OS/IDE
 .DS_Store
 .idea/
