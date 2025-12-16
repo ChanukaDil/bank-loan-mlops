@@ -32,4 +32,4 @@ terraform/argo-linux-amd64
 .DS_Store
 .idea/
 .vscode/
-*.swp
+*.swpterraform/argo-linux-amd64
